@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -10,6 +11,15 @@ import (
 	"github.com/gorilla/sessions"
 	"github.com/gorilla/websocket"
 )
+
+// getEnv returns the environment mode, defaulting to "development"
+func getEnv() string {
+	env := os.Getenv("ENV")
+	if env == "" {
+		return "development"
+	}
+	return env
+}
 
 type JobStatus struct {
 	Job    string `json:"job"`
@@ -31,7 +41,7 @@ func checkWebSocketOrigin(r *http.Request) bool {
 	}
 
 	// In development, allow localhost origins
-	if os.Getenv("ENV") != "production" {
+	if getEnv() != "production" {
 		if strings.HasPrefix(origin, "http://localhost") ||
 			strings.HasPrefix(origin, "http://127.0.0.1") {
 			return true
@@ -43,10 +53,23 @@ func checkWebSocketOrigin(r *http.Request) bool {
 		return true
 	}
 
-	// If no ALLOWED_ORIGIN configured, check if origin matches the request host
-	host := r.Host
-	if strings.Contains(origin, host) {
-		return true
+	// If no ALLOWED_ORIGIN configured, check if origin hostname matches the request host
+	// Parse the origin URL to safely extract and compare hostnames
+	originURL, err := url.Parse(origin)
+	if err == nil {
+		// Extract just the hostname (without port) from both origin and request
+		originHost := originURL.Hostname()
+		requestHost := r.Host
+		// Remove port from request host if present
+		if colonIdx := strings.LastIndex(requestHost, ":"); colonIdx != -1 {
+			// Check if it's not an IPv6 address (which also contains colons)
+			if !strings.Contains(requestHost, "]") || colonIdx > strings.Index(requestHost, "]") {
+				requestHost = requestHost[:colonIdx]
+			}
+		}
+		if originHost == requestHost {
+			return true
+		}
 	}
 
 	utils.Logger.Warnf("WebSocket connection rejected from origin: %s", origin)
